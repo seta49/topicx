@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from ytmusicapi import YTMusic
 
-from core.topic_filter import TrackItem
+from core.topic_filter import TrackItem, is_topic_track
 
 _ytmusic: YTMusic | None = None
 
@@ -31,8 +31,8 @@ def search_topic_songs(query: str, limit: int = 20) -> list[TrackItem]:
         if not video_id:
             continue
 
-        video_type = item.get("videoType")
-        if video_type and video_type != "MUSIC_VIDEO_TYPE_ATV":
+        is_topic, reason = is_topic_track(item, require_video_type=True)
+        if not is_topic:
             continue
 
         artists = [
@@ -58,7 +58,7 @@ def search_topic_songs(query: str, limit: int = 20) -> list[TrackItem]:
                 url=f"https://music.youtube.com/watch?v={video_id}",
                 thumbnail_url=thumb_url,
                 is_topic=True,
-                reason="YouTube Music Art Track (Topic)",
+                reason=reason,
             )
         )
 

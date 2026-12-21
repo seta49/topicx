@@ -6,15 +6,17 @@ TopicX (shown as TopicDL in the window) is a Windows app for finding and downloa
 
 ## Download and run
 
-1. Download the Windows x64 ZIP from [GitHub Releases](https://github.com/seta49/topicx/releases) when a portable release is available.
+1. Download the Windows x64 portable ZIP from the [latest release](https://github.com/seta49/topicx/releases/latest).
 2. Extract the entire ZIP into a folder.
 3. Open `TopicDL.exe` from that folder.
 
-Python, FFmpeg, and Node.js are included. Keep the extracted files together. You need an internet connection to search and download. See [all releases](https://github.com/seta49/topicx/releases) for other versions.
+Python, FFmpeg, and Node.js are included. Keep the extracted files together. You need an internet connection to search and download.
 
 ## Use TopicDL
 
 Use **Download** to queue one song immediately or **Add to Cart** to collect songs for a batch. Follow progress in **Queue**. Downloads are saved as `.opus` files in `Music\TopicDL` under your user folder. Use **Folder...** to change the destination.
+
+TopicDL downloads one song at a time and waits seven seconds between downloads. If YouTube rate-limits a request, **Queue** shows when work can resume.
 
 ## Run from source
 

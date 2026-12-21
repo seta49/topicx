@@ -293,10 +293,13 @@ class TrackResultRow:
         self._set_download("downloading", label, ratio)
 
     def set_done(self) -> None:
-        self._set_download("done", "Done ✓")
+        self._set_download("done", "Download again")
 
     def set_error(self) -> None:
         self._set_download("error", "Failed • Retry")
+
+    def set_cancelled(self) -> None:
+        self._set_download("cancelled", "Canceled • Retry")
 
     def set_available(self) -> None:
         self._set_download("idle", "Download")
@@ -310,7 +313,10 @@ class TrackResultRow:
                           self._button_right - self._button_width - self._button_height / 4, self._can_add)
         color = {"idle": "#2563eb", "error": "#b91c1c", "done": "#15803d"}.get(self._state, "#4b5563")
         self._draw_button("download", self._download_label, color, self._button_right,
-                          self._state in ("idle", "error"), self._progress)
+                          self._can_download(), self._progress)
+
+    def _can_download(self) -> bool:
+        return self._state in ("idle", "done", "error", "cancelled")
 
     def _draw_button(
         self, action: str, label: str, color: str, right: float, enabled: bool, progress: float = 0.0,
@@ -330,7 +336,7 @@ class TrackResultRow:
     def invoke(self, action: str) -> None:
         if action == "cart" and self._can_add:
             self._on_add(self.track)
-        elif action == "download" and self._state in ("idle", "error"):
+        elif action == "download" and self._can_download():
             self._on_download(self.track)
 
 

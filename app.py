@@ -4,12 +4,15 @@ import os
 from collections import Counter
 from concurrent.futures import Future, ThreadPoolExecutor
 from http.client import HTTPException
+from math import ceil
 from pathlib import Path
 import queue
 import subprocess
 import sys
 import threading
+from time import monotonic
 from tkinter import filedialog
+from typing import Callable
 
 import customtkinter as ctk
 from PIL import Image
@@ -26,6 +29,8 @@ from core.search import search_topic_songs
 from core.thumbnails import fetch_thumbnail
 from core.topic_filter import TrackItem, is_youtube_url
 from ui.widgets import CountedTabview, QueueItemRow, ResultsList, TrackResultRow
+
+DOWNLOAD_GAP_SECONDS = 7
 
 
 class TopicDLApp(ctk.CTk):
@@ -52,13 +57,20 @@ class TopicDLApp(ctk.CTk):
         self._cart_tab_name = "Cart (0)"
         self._queue_tab_name = "Queue (0)"
         self._track_states: dict[str, tuple[str, float, str]] = {}
+        self._finished_counts: Counter[str] = Counter()
         self._queued_ids: set[str] = set()
+        self._search_request = 0
         self._download_queue: queue.Queue[tuple[TrackItem, QueueItemRow, threading.Event]] = queue.Queue()
+        self._download_callbacks: queue.SimpleQueue[Callable[[], None]] = queue.SimpleQueue()
+        self._queue_wait_until = 0.0
+        self._queue_wait_rate_limited = False
 
         self._build_ui()
         self._start_worker()
+        self._download_poll = self.after(25, self._apply_download_updates)
 
     def destroy(self) -> None:
+        self.after_cancel(self._download_poll)
         if self._thumbnail_poll is not None:
             self.after_cancel(self._thumbnail_poll)
         self._thumbnail_pool.shutdown(wait=False, cancel_futures=True)
@@ -164,6 +176,11 @@ class TopicDLApp(ctk.CTk):
         )
         self.queue_summary.grid(row=0, column=0, sticky="ew")
 
+        self.queue_wait = ctk.CTkLabel(
+            queue_bar, text="", font=ctk.CTkFont(size=12),
+            text_color=("gray35", "gray70"), anchor="w",
+        )
+
         open_btn = ctk.CTkButton(
             queue_bar,
             text="Open Output Folder",
@@ -223,17 +240,24 @@ class TopicDLApp(ctk.CTk):
         if not text:
             return
 
+        self._search_request += 1
+        request = self._search_request
         self.action_btn.configure(state="disabled", text="Processing...")
         self.tabs.set("Results")
         mode_text = "Checking link for Topic tracks..." if is_youtube_url(text) else f"Searching for Topic tracks matching '{text}'..."
         self.results_summary.configure(text=mode_text)
 
+        def render_current(render, result) -> None:
+            if request == self._search_request:
+                render(result)
+
         def worker() -> None:
             try:
                 tracks = inspect_url(text) if is_youtube_url(text) else search_topic_songs(text)
-                self.after(0, lambda: self._render_results(tracks))
             except Exception as exc:
-                self.after(0, lambda err=str(exc): self._render_error(err))
+                self.after(0, render_current, self._render_error, str(exc))
+            else:
+                self.after(0, render_current, self._render_results, tracks)
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -333,6 +357,8 @@ class TopicDLApp(ctk.CTk):
             row.set_done()
         elif state == "error":
             row.set_error()
+        elif state == "cancelled":
+            row.set_cancelled()
         else:
             row.set_available()
 
@@ -347,6 +373,11 @@ class TopicDLApp(ctk.CTk):
         self._refresh_result_rows(video_id)
         if previous is None or previous[0] != state:
             self._refresh_queue()
+
+    def _finish_download(self, video_id: str, state: str, ratio: float = 0.0, msg: str = "") -> None:
+        self._queued_ids.discard(video_id)
+        self._finished_counts[state] += 1
+        self._update_result_button(video_id, state, ratio, msg)
 
     def _rename_counted_tab(self, old_name: str, new_name: str) -> str:
         if new_name != old_name:
@@ -370,9 +401,9 @@ class TopicDLApp(ctk.CTk):
         statuses = [
             f'{counts["queued"]} waiting',
             f'{counts["downloading"]} downloading',
-            f'{counts["done"]} completed',
-            f'{counts["error"]} failed',
-            f'{counts["cancelled"]} canceled',
+            f'{self._finished_counts["done"]} completed',
+            f'{self._finished_counts["error"]} failed',
+            f'{self._finished_counts["cancelled"]} canceled',
         ]
         self.queue_summary.configure(text="  •  ".join(statuses))
 
@@ -433,57 +464,96 @@ class TopicDLApp(ctk.CTk):
         self._download_queue.put((track, row, cancel_event))
         return True
 
+    def _apply_download_updates(self) -> None:
+        for _ in range(50):
+            try:
+                callback = self._download_callbacks.get_nowait()
+            except queue.Empty:
+                break
+            callback()
+        self._update_queue_wait()
+        self._download_poll = self.after(25, self._apply_download_updates)
+
+    def _set_queue_wait(self, deadline: float, rate_limited: bool) -> None:
+        self._queue_wait_until = deadline
+        self._queue_wait_rate_limited = rate_limited
+
+    def _update_queue_wait(self) -> None:
+        remaining = ceil(self._queue_wait_until - monotonic())
+        text = ""
+        if remaining > 0:
+            if self._queue_wait_rate_limited:
+                text = f"YouTube rate limit (HTTP 429). Queue resumes in {remaining}s."
+            elif self._queued_ids:
+                text = f"Next download in {remaining}s."
+        if text != self.queue_wait.cget("text"):
+            self.queue_wait.configure(text=text)
+            if text:
+                self.queue_wait.grid(row=1, column=0, columnspan=2, sticky="ew")
+            else:
+                self.queue_wait.grid_remove()
+
     def _start_worker(self) -> None:
         def worker() -> None:
+            next_download = 0.0
+            rate_limit_until = 0.0
             while True:
                 track, row, cancel_event = self._download_queue.get()
                 vid = track.video_id
-                if cancel_event.is_set():
-                    def mark_cancel(r: QueueItemRow = row, v: str = vid) -> None:
-                        self._queued_ids.discard(v)
-                        r.set_cancelled()
-                        self._update_result_button(v, "cancelled")
-
-                    self.after(0, mark_cancel)
-                    self._download_queue.task_done()
-                    continue
+                started = False
 
                 def on_progress(ratio: float, msg: str, r: QueueItemRow = row, v: str = vid) -> None:
                     def apply() -> None:
                         r.set_progress(ratio, msg)
                         self._update_result_button(v, "downloading", ratio, msg)
 
-                    self.after(0, apply)
+                    self._download_callbacks.put(apply)
+
+                def on_rate_limit(delay: float) -> None:
+                    nonlocal rate_limit_until
+                    rate_limit_until = max(rate_limit_until, monotonic() + delay)
+                    self._download_callbacks.put(
+                        lambda deadline=rate_limit_until: self._set_queue_wait(deadline, rate_limited=True)
+                    )
 
                 try:
+                    pause_until = max(next_download, rate_limit_until)
+                    if cancel_event.wait(max(0, pause_until - monotonic())):
+                        raise DownloadCancelled("Canceled by user")
+                    started = True
                     on_progress(0.0, "Starting...")
                     out_file = download_track(
                         track,
                         self.output_dir,
                         on_progress=on_progress,
                         cancel_event=cancel_event,
+                        on_rate_limit=on_rate_limit,
                     )
 
                     def mark_done(r: QueueItemRow = row, f: str = out_file.name, v: str = vid) -> None:
                         r.set_done(f)
-                        self._update_result_button(v, "done", 1.0, "Done")
+                        self._finish_download(v, "done", 1.0, "Done")
 
-                    self.after(0, mark_done)
+                    self._download_callbacks.put(mark_done)
                 except DownloadCancelled:
                     def mark_cancel2(r: QueueItemRow = row, v: str = vid) -> None:
-                        self._queued_ids.discard(v)
                         r.set_cancelled()
-                        self._update_result_button(v, "cancelled")
+                        self._finish_download(v, "cancelled")
 
-                    self.after(0, mark_cancel2)
+                    self._download_callbacks.put(mark_cancel2)
                 except Exception as exc:
                     def mark_err(r: QueueItemRow = row, e: str = str(exc), v: str = vid) -> None:
-                        self._queued_ids.discard(v)
                         r.set_error(f"Failed: {e}")
-                        self._update_result_button(v, "error")
+                        self._finish_download(v, "error")
 
-                    self.after(0, mark_err)
+                    self._download_callbacks.put(mark_err)
                 finally:
+                    if started:
+                        next_download = monotonic() + DOWNLOAD_GAP_SECONDS
+                        if next_download > rate_limit_until:
+                            self._download_callbacks.put(
+                                lambda deadline=next_download: self._set_queue_wait(deadline, rate_limited=False)
+                            )
                     self._download_queue.task_done()
 
         threading.Thread(target=worker, daemon=True).start()
