@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 import queue
 import subprocess
@@ -11,7 +11,14 @@ from tkinter import filedialog
 
 import customtkinter as ctk
 
-from core.downloader import DownloadCancelled, download_track, fetch_quality, has_ffmpeg, inspect_url
+from core.downloader import (
+    QUALITY_UNAVAILABLE,
+    DownloadCancelled,
+    download_track,
+    fetch_quality,
+    has_ffmpeg,
+    inspect_url,
+)
 from core.search import search_topic_songs
 from core.topic_filter import TrackItem, is_youtube_url
 from ui.widgets import QueueItemRow, TrackResultRow
@@ -32,6 +39,8 @@ class TopicDLApp(ctk.CTk):
 
         self._current_results: list[TrackItem] = []
         self._quality_pool = ThreadPoolExecutor(max_workers=3)
+        self._quality_cache: dict[str, str] = {}
+        self._quality_jobs: dict[str, Future[None]] = {}
         self._result_rows: list[TrackResultRow] = []
         self._result_row_by_id: dict[str, TrackResultRow] = {}
         self._track_states: dict[str, tuple[str, float, str]] = {}
@@ -216,6 +225,10 @@ class TopicDLApp(ctk.CTk):
         self._current_results = tracks
         self._result_rows = []
         self._result_row_by_id = {}
+        topic_ids = {track.video_id for track in tracks if track.is_topic}
+        for video_id, job in list(self._quality_jobs.items()):
+            if video_id not in topic_ids and job.cancel():
+                del self._quality_jobs[video_id]
 
         if not tracks:
             self.results_summary.configure(text="No Topic tracks found.")
@@ -236,17 +249,27 @@ class TopicDLApp(ctk.CTk):
             self._result_rows.append(row)
             self._result_row_by_id[track.video_id] = row
             self._sync_result_row_state(track.video_id, row)
-            if track.is_topic and not track.quality:
-                self._quality_pool.submit(self._load_quality, tracks, row)
+            if not track.is_topic:
+                continue
+            if track.quality and track.quality != QUALITY_UNAVAILABLE:
+                self._quality_cache[track.video_id] = track.quality
+            elif track.video_id in self._quality_cache:
+                row.quality_label.configure(text=self._quality_cache[track.video_id])
+            elif not track.quality and track.video_id not in self._quality_jobs:
+                self._quality_jobs[track.video_id] = self._quality_pool.submit(self._load_quality, track)
 
-    def _load_quality(self, tracks: list[TrackItem], row: TrackResultRow) -> None:
-        if tracks is not self._current_results:
-            return
-        quality = fetch_quality(row.track.url)
+    def _load_quality(self, track: TrackItem) -> None:
+        quality = fetch_quality(track.url)
 
         def show() -> None:
-            if tracks is self._current_results:
-                row.quality_label.configure(text=quality)
+            video_id = track.video_id
+            del self._quality_jobs[video_id]
+            if quality != QUALITY_UNAVAILABLE:
+                self._quality_cache[video_id] = quality
+            display_quality = self._quality_cache.get(video_id, quality)
+            for row in self._result_rows:
+                if row.track.is_topic and row.track.video_id == video_id and not row.track.quality:
+                    row.quality_label.configure(text=display_quality)
 
         self.after(0, show)
 

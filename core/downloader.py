@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from itertools import count
 from pathlib import Path
 import shutil
+from tempfile import TemporaryDirectory
 import threading
 from typing import Callable
 
@@ -16,6 +18,8 @@ from core.topic_filter import (
     normalize_url,
     sanitize_filename,
 )
+
+QUALITY_UNAVAILABLE = "Quality unavailable"
 
 
 class DownloadCancelled(Exception):
@@ -31,7 +35,7 @@ def _audio_quality(info: dict) -> str:
     audio = [f for f in info.get("formats") or [] if f.get("vcodec") == "none"
              and f.get("acodec") not in (None, "none") and not f.get("has_drm")]
     if not audio:
-        return "Quality unavailable"
+        return QUALITY_UNAVAILABLE
     best = next((f for f in reversed(audio) if f["acodec"] == "opus"), audio[-1])
     codec = best["acodec"]
     name = "Opus" if codec == "opus" else "AAC" if codec.startswith("mp4a") else codec
@@ -72,7 +76,15 @@ def fetch_quality(url: str) -> str:
     try:
         return _audio_quality(_fetch_single_info(url) or {})
     except Exception:
-        return "Quality unavailable"
+        return QUALITY_UNAVAILABLE
+
+
+def _inspect_playlist_entry(url: str) -> TrackItem | None:
+    try:
+        info = _fetch_single_info(url)
+        return _info_to_track(info) if info else None
+    except Exception:
+        return None
 
 
 def inspect_url(url: str, max_playlist_items: int = 100) -> list[TrackItem]:
@@ -108,13 +120,23 @@ def inspect_url(url: str, max_playlist_items: int = 100) -> list[TrackItem]:
     if not urls:
         return []
 
-    results: list[TrackItem] = []
     with ThreadPoolExecutor(max_workers=4) as pool:
-        for item_info in pool.map(_fetch_single_info, urls):
-            if item_info:
-                results.append(_info_to_track(item_info))
+        return [track for track in pool.map(_inspect_playlist_entry, urls) if track is not None]
 
-    return results
+
+def _publish_download(staged: Path, output_dir: Path, base_name: str) -> Path:
+    for number in count(1):
+        name = base_name if number == 1 else f"{base_name} ({number})"
+        target = output_dir / f"{name}.opus"
+        try:
+            target.touch(exist_ok=False)
+        except FileExistsError:
+            continue
+        try:
+            return staged.replace(target)
+        except OSError:
+            target.unlink(missing_ok=True)
+            raise
 
 
 def download_track(
@@ -129,8 +151,6 @@ def download_track(
 
     output_dir.mkdir(parents=True, exist_ok=True)
     base_name = sanitize_filename(f"{track.artist} - {track.title}")
-    outtmpl = str(output_dir / f"{base_name}.%(ext)s")
-    final_path: list[Path] = []
 
     def progress_hook(d: dict) -> None:
         if cancel_event and cancel_event.is_set():
@@ -152,14 +172,9 @@ def download_track(
     def postprocessor_hook(d: dict) -> None:
         if cancel_event and cancel_event.is_set():
             raise DownloadCancelled("Canceled by user")
-        if d.get("status") == "finished":
-            filepath = d.get("info_dict", {}).get("filepath")
-            if filepath:
-                final_path.append(Path(filepath))
 
     ydl_opts = {
         "format": "bestaudio[acodec=opus]/bestaudio",
-        "outtmpl": outtmpl,
         "writethumbnail": True,
         "quiet": True,
         "no_warnings": True,
@@ -196,14 +211,18 @@ def download_track(
         },
     }
 
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        ydl.download([track.url])
+    with TemporaryDirectory(prefix=".topicx-", dir=output_dir) as work_dir:
+        staged = Path(work_dir) / "audio.opus"
+        ydl_opts["outtmpl"] = str(staged.with_suffix(".%(ext)s"))
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            exit_code = ydl.download([track.url])
+        if exit_code or not staged.is_file():
+            raise RuntimeError("No Opus file was produced")
+        if cancel_event and cancel_event.is_set():
+            raise DownloadCancelled("Canceled by user")
+        final_path = _publish_download(staged, output_dir, base_name)
 
     if on_progress:
         on_progress(1.0, "Done")
 
-    if final_path and final_path[-1].exists():
-        return final_path[-1]
-
-    expected = output_dir / f"{base_name}.opus"
-    return expected
+    return final_path
