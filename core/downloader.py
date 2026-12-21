@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from itertools import count
 from pathlib import Path
 import shutil
+import sys
 from tempfile import TemporaryDirectory
 import threading
 from typing import Callable
@@ -20,6 +21,7 @@ from core.topic_filter import (
 )
 
 QUALITY_UNAVAILABLE = "Quality unavailable"
+PORTABLE_TOOLS = Path(sys.executable).resolve().parent / "tools" if getattr(sys, "frozen", False) else None
 
 
 class DownloadCancelled(Exception):
@@ -27,7 +29,18 @@ class DownloadCancelled(Exception):
 
 
 def has_ffmpeg() -> bool:
+    if PORTABLE_TOOLS:
+        return all((PORTABLE_TOOLS / name).is_file() for name in ("ffmpeg.exe", "ffprobe.exe"))
     return shutil.which("ffmpeg") is not None
+
+
+def _portable_options() -> dict:
+    if PORTABLE_TOOLS is None:
+        return {}
+    return {
+        "ffmpeg_location": str(PORTABLE_TOOLS),
+        "js_runtimes": {"node": {"path": str(PORTABLE_TOOLS / "node.exe")}},
+    }
 
 
 def _audio_quality(info: dict) -> str:
@@ -65,6 +78,7 @@ def _info_to_track(info: dict) -> TrackItem:
 
 def _fetch_single_info(url: str) -> dict | None:
     opts = {
+        **_portable_options(),
         "quiet": True,
         "no_warnings": True,
         "ignoreerrors": True,
@@ -94,6 +108,7 @@ def inspect_url(url: str, max_playlist_items: int = 100) -> list[TrackItem]:
     """Inspect a YouTube/YT Music video or playlist URL and flag Topic-only items."""
     target = normalize_url(url)
     flat_opts = {
+        **_portable_options(),
         "quiet": True,
         "no_warnings": True,
         "ignoreerrors": True,
@@ -177,6 +192,7 @@ def download_track(
             raise DownloadCancelled("Canceled by user")
 
     ydl_opts = {
+        **_portable_options(),
         "format": "bestaudio[acodec=opus]/bestaudio",
         "writethumbnail": True,
         "quiet": True,

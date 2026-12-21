@@ -62,6 +62,7 @@ class TopicDLApp(ctk.CTk):
         if self._thumbnail_poll is not None:
             self.after_cancel(self._thumbnail_poll)
         self._thumbnail_pool.shutdown(wait=False, cancel_futures=True)
+        self._quality_pool.shutdown(wait=False, cancel_futures=True)
         super().destroy()
 
     def _build_ui(self) -> None:
@@ -192,16 +193,17 @@ class TopicDLApp(ctk.CTk):
         )
         self.footer_lbl.grid(row=0, column=0, sticky="ew", padx=10, pady=6)
 
-        self.update_btn = ctk.CTkButton(
-            footer,
-            text="Update yt-dlp",
-            width=104,
-            height=26,
-            font=ctk.CTkFont(size=11),
-            fg_color=("gray70", "gray28"),
-            command=self._update_ytdlp,
-        )
-        self.update_btn.grid(row=0, column=1, padx=(4, 8), pady=5)
+        if not getattr(sys, "frozen", False):
+            self.update_btn = ctk.CTkButton(
+                footer,
+                text="Update yt-dlp",
+                width=104,
+                height=26,
+                font=ctk.CTkFont(size=11),
+                fg_color=("gray70", "gray28"),
+                command=self._update_ytdlp,
+            )
+            self.update_btn.grid(row=0, column=1, padx=(4, 8), pady=5)
 
     def _choose_folder(self) -> None:
         chosen = filedialog.askdirectory(initialdir=str(self.output_dir), title="Choose Output Folder")
