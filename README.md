@@ -10,7 +10,7 @@ TopicX (shown as TopicDL in the window) is a Windows app for finding and downloa
 2. Extract the entire ZIP into a folder.
 3. Open `TopicDL.exe` from that folder.
 
-Python, FFmpeg, and Node.js are included. Keep the extracted files together. You need an internet connection to search and download, and access to this private repository to get the ZIP. See [all releases](https://github.com/seta49/topicx/releases) for other versions.
+Python, FFmpeg, and Node.js are included. Keep the extracted files together. You need an internet connection to search and download. See [all releases](https://github.com/seta49/topicx/releases) for other versions.
 
 ## Use TopicDL
 
