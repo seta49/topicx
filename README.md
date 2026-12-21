@@ -4,6 +4,8 @@
 
 TopicX (shown as TopicDL in the window) is a Windows app for finding and downloading YouTube Topic tracks. Search by song or artist, or paste a YouTube video or playlist link.
 
+See the [changelog](CHANGELOG.md) for development history and release notes.
+
 ## Download and run
 
 1. Download the Windows x64 portable ZIP from the [latest release](https://github.com/seta49/topicx/releases/latest).

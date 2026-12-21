@@ -25,6 +25,7 @@ function Save-PortableDependency {
 }
 
 $python = (Resolve-Path -LiteralPath $Python).Path
+$iconPath = Join-Path $PSScriptRoot 'assets/icon.ico'
 Invoke-PortableBuildCommand $python @('-m', 'PyInstaller', '--version')
 $cache = New-Item -ItemType Directory -Force -Path 'build/portable-tools'
 $ffmpegName = 'tas-ffmpeg-9.0.2-win64'
@@ -41,6 +42,7 @@ Invoke-PortableBuildCommand 'tar.exe' @('-xf', $nodeZip, '-C', $cache.FullName, 
 
 Invoke-PortableBuildCommand $python @(
     '-m', 'PyInstaller', '--noconfirm', '--onedir', '--windowed', '--name', 'TopicDL',
+    '--icon', $iconPath, '--add-data', "$iconPath;assets",
     '--specpath', 'build/portable', '--workpath', 'build/portable/work', '--distpath', 'dist/portable',
     '--collect-data', 'customtkinter', '--collect-data', 'ytmusicapi', '--collect-all', 'yt_dlp_ejs',
     '--recursive-copy-metadata', 'customtkinter', '--recursive-copy-metadata', 'ytmusicapi',

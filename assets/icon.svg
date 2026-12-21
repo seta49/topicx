@@ -1,0 +1,16 @@
+<svg width="256" height="256" viewBox="0 0 256 256" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="fb2_bg" x1="0" y1="0" x2="256" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#111827"/>
+      <stop offset="100%" stop-color="#060911"/>
+    </linearGradient>
+    <linearGradient id="fb2_blade" x1="90" y1="110" x2="204" y2="204" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#fb2_bg)" stroke="#1E293B" stroke-width="4"/>
+  <path d="M52 90C52 69.0132 69.0132 52 90 52H160C140 52 128 66 116 88L101 116C93 131 78 139 62 139H52V90Z" fill="#F1F5F9"/>
+  <path d="M204 166C204 186.987 186.987 204 166 204H96C116 204 128 190 140 168L155 140C163 125 178 117 194 117H204V166Z" fill="url(#fb2_blade)"/>
+  <path d="M128 102C131.314 102 134 104.686 134 108V134.5L141.5 127C143.843 124.657 147.657 124.657 150 127C152.343 129.343 152.343 133.157 150 135.5L132.25 153.25C129.907 155.593 126.093 155.593 123.75 153.25L106 135.5C103.657 133.157 103.657 129.343 106 127C108.343 124.657 112.157 124.657 114.5 127L122 134.5V108C122 104.686 124.686 102 128 102Z" fill="#38BDF8"/>
+</svg>

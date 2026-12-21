@@ -42,6 +42,7 @@ class TopicDLApp(ctk.CTk):
         self.title("TopicDL — YouTube Topic Audio Downloader")
         self.geometry("880x600")
         self.minsize(720, 480)
+        self._apply_window_icon()
 
         self.output_dir = Path.home() / "Music" / "TopicDL"
         self.output_dir.mkdir(parents=True, exist_ok=True)
@@ -69,7 +70,26 @@ class TopicDLApp(ctk.CTk):
         self._start_worker()
         self._download_poll = self.after(25, self._apply_download_updates)
 
+    def _apply_window_icon(self) -> None:
+        self._icon_after: str | None = None
+        base_dir = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+        icon_path = base_dir / "assets" / "icon.ico"
+        if not icon_path.is_file():
+            return
+        icon_str = str(icon_path)
+        def _set() -> None:
+            self._icon_after = None
+            try:
+                self.iconbitmap(icon_str)
+            except Exception:
+                pass
+        _set()
+        self._icon_after = self.after(250, _set)
+
     def destroy(self) -> None:
+        if getattr(self, "_icon_after", None) is not None:
+            self.after_cancel(self._icon_after)
+            self._icon_after = None
         self.after_cancel(self._download_poll)
         if self._thumbnail_poll is not None:
             self.after_cancel(self._thumbnail_poll)
