@@ -50,6 +50,7 @@ Invoke-PortableBuildCommand $python @(
 )
 
 $app = Get-Item -LiteralPath 'dist/portable/TopicDL'
+Copy-Item -LiteralPath 'LICENSE' -Destination $app.FullName
 $tools = New-Item -ItemType Directory -Force -Path (Join-Path $app.FullName 'tools')
 $ffmpeg = Join-Path $cache.FullName $ffmpegName
 Get-ChildItem -LiteralPath (Join-Path $ffmpeg 'bin') -File |
