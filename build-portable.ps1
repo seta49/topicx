@@ -1,6 +1,7 @@
 param(
     [ValidatePattern('^v\d+\.\d+\.\d+$')]
-    [string]$Version = 'v0.1.0'
+    [string]$Version = 'v0.1.1',
+    [string]$Python = '.venv/Scripts/python.exe'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -23,7 +24,7 @@ function Save-PortableDependency {
     }
 }
 
-$python = Join-Path $PSScriptRoot '.venv/Scripts/python.exe'
+$python = (Resolve-Path -LiteralPath $Python).Path
 Invoke-PortableBuildCommand $python @('-m', 'PyInstaller', '--version')
 $cache = New-Item -ItemType Directory -Force -Path 'build/portable-tools'
 $ffmpegName = 'tas-ffmpeg-9.0.2-win64'
@@ -44,13 +45,13 @@ Invoke-PortableBuildCommand $python @(
     '--collect-data', 'customtkinter', '--collect-data', 'ytmusicapi', '--collect-all', 'yt_dlp_ejs',
     '--recursive-copy-metadata', 'customtkinter', '--recursive-copy-metadata', 'ytmusicapi',
     '--recursive-copy-metadata', 'yt-dlp', '--copy-metadata', 'yt-dlp-ejs',
-    '--copy-metadata', 'Pillow', '--copy-metadata', 'mutagen', '--copy-metadata', 'pyinstaller',
+    '--exclude-module', 'mutagen', '--copy-metadata', 'Pillow', '--copy-metadata', 'pyinstaller',
     '--copy-metadata', 'brotli', '--copy-metadata', 'pycryptodomex', '--copy-metadata', 'setuptools',
     'app.py'
 )
 
 $app = Get-Item -LiteralPath 'dist/portable/TopicDL'
-Copy-Item -LiteralPath 'LICENSE' -Destination $app.FullName
+Copy-Item -LiteralPath 'LICENSE', 'THIRD-PARTY.md' -Destination $app.FullName
 $tools = New-Item -ItemType Directory -Force -Path (Join-Path $app.FullName 'tools')
 $ffmpeg = Join-Path $cache.FullName $ffmpegName
 Get-ChildItem -LiteralPath (Join-Path $ffmpeg 'bin') -File |
@@ -66,18 +67,6 @@ $pythonLicense = Join-Path $pythonHome 'LICENSE.txt'
 if (Test-Path -LiteralPath $pythonLicense) {
     Copy-Item -LiteralPath $pythonLicense -Destination (Join-Path $licenses.FullName 'Python.txt')
 }
-
-@"
-TopicDL uses FFmpeg 9.0.2 and Node.js 24.14.0 as separate command-line programs.
-See the licenses folder and Python package metadata under _internal for notices.
-
-FFmpeg binary package and build notices:
-$ffmpegBase/$ffmpegName.zip
-Exact FFmpeg corresponding source:
-$ffmpegBase/tas-ffmpeg-9.0.2-corresponding-source.tar.xz
-Node.js source:
-$nodeBase/node-v24.14.0.tar.xz
-"@ | Set-Content -LiteralPath (Join-Path $app.FullName 'THIRD-PARTY.txt') -Encoding utf8
 
 $zip = "dist/TopicDL-$Version-windows-x64.zip"
 Invoke-PortableBuildCommand $python @('-m', 'zipfile', '-c', $zip, $app.FullName)

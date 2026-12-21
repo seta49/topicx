@@ -1,12 +1,17 @@
 from concurrent.futures import ThreadPoolExecutor
+import json
 from pathlib import Path
+import shutil
+import subprocess
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+from PIL import Image
+
 from app import TopicDLApp
-from core.downloader import QUALITY_UNAVAILABLE, download_track, inspect_url
+from core.downloader import QUALITY_UNAVAILABLE, _embed_opus_cover, download_track, inspect_url
 from core.topic_filter import TrackItem
 
 
@@ -15,6 +20,30 @@ def make_track(video_id, title="Song"):
 
 
 class TestDownloaderRegressions(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg and ffprobe are required")
+    def test_opus_cover_preserves_packets_and_metadata(self):
+        def probe(path, *args):
+            return json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-of", "json", *args, str(path)]))
+
+        with TemporaryDirectory() as directory:
+            audio = Path(directory) / "audio.opus"
+            cover = audio.with_suffix(".png")
+            Image.effect_noise((480, 320), 70).save(cover)
+            subprocess.run(
+                ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=0.4", "-c:a", "libopus",
+                 "-metadata", "title=Test song", "-metadata", "artist=Test artist", str(audio)],
+                check=True,
+            )
+            output = _embed_opus_cover(audio, cover)
+            original = probe(audio, "-show_streams")["streams"][0]
+            audio_stream, picture = probe(output, "-show_streams")["streams"]
+            self.assertEqual(audio_stream["tags"], original["tags"])
+            self.assertEqual(picture["disposition"]["attached_pic"], 1)
+            self.assertEqual((picture["width"], picture["height"]), (320, 320))
+            packet_args = ("-select_streams", "a:0", "-show_packets", "-show_data_hash", "sha256",
+                           "-show_entries", "packet=data_hash")
+            self.assertEqual(probe(output, *packet_args), probe(audio, *packet_args))
+
     def test_colliding_downloads_preserve_existing_audio(self):
         def download(urls):
             Path(ydl.call_args.args[0]["outtmpl"] % {"ext": "opus"}).write_bytes(urls[0].encode())

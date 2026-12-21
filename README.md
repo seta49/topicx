@@ -6,7 +6,7 @@ TopicX (shown as TopicDL in the window) is a Windows app for finding and downloa
 
 ## Download and run
 
-1. [Download TopicDL v0.1.0 for Windows x64](https://github.com/seta49/topicx/releases/download/v0.1.0/TopicDL-v0.1.0-windows-x64.zip).
+1. Download the Windows x64 ZIP from [GitHub Releases](https://github.com/seta49/topicx/releases) when a portable release is available.
 2. Extract the entire ZIP into a folder.
 3. Open `TopicDL.exe` from that folder.
 
@@ -30,12 +30,12 @@ Double-click `run.bat` in File Explorer, or run `.\run.bat` from the project fol
 ## Build the portable ZIP
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install "PyInstaller==6.22.3" "yt-dlp[default]==2026.12.12"
-.\build-portable.ps1 -Version v0.1.0
+.\.venv\Scripts\python.exe -m pip install "PyInstaller==6.22.3" "yt-dlp==2026.12.12" "yt-dlp-ejs==0.9.0" brotli pycryptodomex websockets
+.\build-portable.ps1 -Version v0.1.1
 ```
 
 The ZIP is written to `dist`. The bundle includes third-party notices and a link to the [corresponding FFmpeg source](https://github.com/NevermindNilas/TAS-FFMPEG/releases/download/v9.0.2/tas-ffmpeg-9.0.2-corresponding-source.tar.xz).
 
 ## License
 
-TopicX is licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Bundled third-party components retain their own licenses.
+TopicX is licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). See the [third-party notices](THIRD-PARTY.md) for backend credits, licenses, and source links.

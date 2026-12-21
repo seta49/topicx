@@ -1,15 +1,20 @@
 from __future__ import annotations
 
+from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 from itertools import count
 from pathlib import Path
 import shutil
+import struct
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import threading
 from typing import Callable
 
 import yt_dlp
+from PIL import Image, ImageOps
 
 from core.topic_filter import (
     TrackItem,
@@ -157,6 +162,35 @@ def _publish_download(staged: Path, output_dir: Path, base_name: str) -> Path:
             raise
 
 
+def _embed_opus_cover(audio: Path, cover: Path) -> Path:
+    with Image.open(cover) as source, BytesIO() as buffer:
+        image = ImageOps.exif_transpose(source).convert("RGB")
+        size = min(*image.size, 720)
+        ImageOps.fit(image, (size, size), Image.Resampling.LANCZOS).save(buffer, "JPEG", quality=87)
+        jpeg = buffer.getvalue()
+
+    mime = b"image/jpeg"
+    # Ogg Opus uses a base64-encoded FLAC picture block in its Vorbis comments.
+    picture = struct.pack(">II", 3, len(mime)) + mime + struct.pack(
+        ">6I", 0, size, size, 24, 0, len(jpeg)
+    ) + jpeg
+    metadata = audio.with_name("cover.ffmeta")
+    metadata.write_bytes(b";FFMETADATA1\nMETADATA_BLOCK_PICTURE=" + b64encode(picture) + b"\n")
+
+    ffmpeg = str(PORTABLE_TOOLS / "ffmpeg.exe") if PORTABLE_TOOLS else "ffmpeg"
+    output = audio.with_name("covered.opus")
+    result = subprocess.run(
+        [ffmpeg, "-v", "error", "-nostdin", "-i", str(audio), "-f", "ffmetadata", "-i", str(metadata),
+         "-map", "0:a:0", "-map_metadata", "1", "-map_metadata:s:a:0", "0:s:a:0",
+         "-c:a", "copy", str(output)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if result.returncode:
+        raise RuntimeError(f"Could not embed cover art. {result.stderr.strip()}")
+    return output
+
+
 def download_track(
     track: TrackItem,
     output_dir: Path,
@@ -208,26 +242,10 @@ def download_track(
                 "preferredquality": "0",
             },
             {
-                "key": "FFmpegThumbnailsConvertor",
-                "format": "jpg",
-            },
-            {
                 "key": "FFmpegMetadata",
                 "add_metadata": True,
             },
-            {
-                "key": "EmbedThumbnail",
-                "already_have_thumbnail": False,
-            },
         ],
-        "postprocessor_args": {
-            "thumbnailsconvertor+ffmpeg_o": [
-                "-c:v",
-                "mjpeg",
-                "-vf",
-                "crop='min(iw,ih):min(iw,ih)'",
-            ],
-        },
     }
 
     with TemporaryDirectory(prefix=".topicx-", dir=output_dir) as work_dir:
@@ -237,6 +255,12 @@ def download_track(
             exit_code = ydl.download([track.url])
         if exit_code or not staged.is_file():
             raise RuntimeError("No Opus file was produced")
+        if cancel_event and cancel_event.is_set():
+            raise DownloadCancelled("Canceled by user")
+        cover = next((file for file in staged.parent.glob("audio.*")
+                      if file.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp", ".avif", ".gif", ".bmp"}), None)
+        if cover:
+            staged = _embed_opus_cover(staged, cover)
         if cancel_event and cancel_event.is_set():
             raise DownloadCancelled("Canceled by user")
         final_path = _publish_download(staged, output_dir, base_name)

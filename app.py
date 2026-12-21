@@ -494,7 +494,7 @@ class TopicDLApp(ctk.CTk):
         def worker() -> None:
             try:
                 proc = subprocess.run(
-                    [sys.executable, "-m", "pip", "install", "-U", "yt-dlp"],
+                    [sys.executable, "-m", "pip", "install", "-U", "yt-dlp", "yt-dlp-ejs"],
                     capture_output=True,
                     text=True,
                     timeout=120,
