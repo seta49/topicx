@@ -1,0 +1,28 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# Local settings and credentials
+.env
+.env.*
+!.env.example
+cookies*.txt
+*.cookies.txt
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+
+# Downloads and temporary files
+*.opus
+*.webm
+*.m4a
+*.part
+*.ytdl
+*.log
