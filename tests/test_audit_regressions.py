@@ -61,17 +61,17 @@ class TestQualityRegressions(unittest.TestCase):
     def test_search_reuses_pending_and_cached_quality_and_retries_failure(self):
         scheduled = []
         ui = SimpleNamespace(
-            action_btn=Mock(), results_scroll=Mock(), results_summary=Mock(), dl_all_btn=Mock(),
-            _enqueue_track=Mock(), _sync_result_row_state=Mock(), _quality_cache={}, _quality_jobs={},
+            action_btn=Mock(), results_scroll=Mock(), results_summary=Mock(),
+            _add_to_cart=Mock(), _download_direct=Mock(), _sync_result_row_state=Mock(),
+            _quality_cache={}, _quality_jobs={}, _load_thumbnails=Mock(), _result_rows=[],
             after=lambda delay, callback: scheduled.append(callback),
         )
-        ui.results_scroll.winfo_children.return_value = []
         ui._load_quality = TopicDLApp._load_quality.__get__(ui)
         render = TopicDLApp._render_results.__get__(ui)
         quality = "Max. Opus · ≈140 kbps"
 
-        def make_row(parent, track, on_download):
-            return SimpleNamespace(track=track, grid=Mock(), quality_label=Mock())
+        def make_row(track, on_add, on_download):
+            return SimpleNamespace(track=track, set_quality=Mock())
 
         with ThreadPoolExecutor(max_workers=1) as pool, patch(
             "app.TrackResultRow", side_effect=make_row
@@ -86,7 +86,7 @@ class TestQualityRegressions(unittest.TestCase):
             self.assertEqual(fetch.call_count, 1)
             self.assertEqual(ui._quality_cache, {})
             for row in ui._result_rows:
-                row.quality_label.configure.assert_called_once_with(text=QUALITY_UNAVAILABLE)
+                row.set_quality.assert_called_once_with(QUALITY_UNAVAILABLE)
 
             render([make_track("same")])
             ui._quality_jobs["same"].result(timeout=2)
@@ -94,4 +94,4 @@ class TestQualityRegressions(unittest.TestCase):
             render([make_track("same")])
             self.assertEqual(fetch.call_count, 2)
             self.assertEqual(ui._quality_jobs, {})
-            ui._result_rows[0].quality_label.configure.assert_called_once_with(text=quality)
+            ui._result_rows[0].set_quality.assert_called_once_with(quality)

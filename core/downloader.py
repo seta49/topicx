@@ -39,6 +39,9 @@ def _audio_quality(info: dict) -> str:
     best = next((f for f in reversed(audio) if f["acodec"] == "opus"), audio[-1])
     codec = best["acodec"]
     name = "Opus" if codec == "opus" else "AAC" if codec.startswith("mp4a") else codec
+    format_id = best.get("format_id")
+    if codec == "opus" and format_id:
+        name = f"{name} {format_id}"
     rate = best.get("abr") or best.get("tbr")
     return f"Max. {name} · ≈{rate:.0f} kbps" if rate else f"{name} · bitrate unavailable"
 
